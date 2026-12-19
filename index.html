@@ -63,7 +63,7 @@ input[type=search],#q{width:100%;padding:13px;border:1px solid var(--bd);border-
 </head>
 <body>
 <h1>📐 Thư viện bản vẽ PDF</h1>
-<div class="mu" style="margin:-6px 0 10px">Bản 19/12-b · lưu bền trên máy chủ</div>
+<div class="mu" style="margin:-6px 0 10px">Bản 19/12-c</div>
 
 <div class="card">
   <div class="row">
@@ -72,10 +72,12 @@ input[type=search],#q{width:100%;padding:13px;border:1px solid var(--bd);border-
   </div>
   <div class="mu" style="margin-top:8px" id="st">Chưa có bản vẽ nào. Nạp một lần, app tự lưu trên máy. Nếu iPhone không chọn được thư mục, hãy nén thư mục thành .zip rồi nạp.</div>
   <div class="mu" id="stor" style="margin-top:4px"></div>
-  <button class="btn sec" id="clr" style="margin-top:10px;display:none;width:100%">🗑️ Xoá toàn bộ thư viện đã lưu</button>
+  <button class="btn sec" id="clr" style="margin-top:10px;width:100%">🗑️ Xoá toàn bộ thư viện đã lưu</button>
+  <button class="btn sec" id="wipe" style="margin-top:8px;width:100%">🧨 Xoá sạch mọi dữ liệu của app, giải phóng bộ nhớ</button>
+  <div class="mu" style="margin-top:6px">Lưu ý: mở app bằng Safari và mở bằng biểu tượng ngoài Màn hình chính là hai kho dữ liệu riêng. Hãy chỉ dùng một cách.</div>
 </div>
 
-<div class="card" id="sc" style="display:none">
+<div class="card" id="sc">
   <div class="pos">
     <input type="text" inputmode="search" enterkeyhint="search" id="q" placeholder="Gõ model hoặc part no, VD: 3S5" autocomplete="off" autocapitalize="off" autocorrect="off">
     <div class="sg" id="sg"></div>
@@ -83,7 +85,7 @@ input[type=search],#q{width:100%;padding:13px;border:1px solid var(--bd);border-
   <div class="chips" id="chips"></div>
 </div>
 
-<div class="card" id="rs" style="display:none">
+<div class="card" id="rs">
   <div class="mu" id="cnt"></div>
   <div id="list"></div>
 </div>
@@ -329,6 +331,29 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return !!ok;
     }catch(e){return false}
   }
+  async function wipeAll(){
+    try{ if(dbp){ var d0=await dbp; d0.close(); dbp=null; } }catch(e){}
+    var names=['pdflib','pdflib2','pdflib3'];
+    try{ if(indexedDB.databases){ (await indexedDB.databases()).forEach(function(x){ if(x.name&&names.indexOf(x.name)<0) names.push(x.name) }) } }catch(e){}
+    for(var i=0;i<names.length;i++){
+      await new Promise(function(res){ var r=indexedDB.deleteDatabase(names[i]); r.onsuccess=r.onerror=r.onblocked=function(){res()}; setTimeout(res,4000); });
+    }
+    try{ if(window.caches){ var ks=await caches.keys(); for(var k=0;k<ks.length;k++) await caches.delete(ks[k]); } }catch(e){}
+  }
+  async function dropOld(){
+    ['pdflib','pdflib2'].forEach(function(n){ try{ indexedDB.deleteDatabase(n) }catch(e){} });
+  }
+  var wipeArm=false;
+  $('wipe').addEventListener('click',async function(){
+    if(!wipeArm){ wipeArm=true; $('wipe').textContent='⚠️ Bấm lại để xoá sạch mọi thứ'; $('wipe').className='btn red'; $('wipe').style.width='100%';
+      setTimeout(function(){wipeArm=false;$('wipe').textContent='🧨 Xoá sạch mọi dữ liệu của app, giải phóng bộ nhớ';$('wipe').className='btn sec';$('wipe').style.width='100%'},4000); return; }
+    wipeArm=false; $('wipe').textContent='Đang xoá...';
+    try{ if(srv) await clearServer(); }catch(e){}
+    await wipeAll(); items=[]; refresh();
+    $('wipe').textContent='🧨 Xoá sạch mọi dữ liệu của app, giải phóng bộ nhớ'; $('wipe').className='btn sec'; $('wipe').style.width='100%';
+    status('Đã xoá sạch dữ liệu. Dung lượng có thể cập nhật chậm vài phút.');
+    setTimeout(showStorage,2500);
+  });
   async function showStorage(){
     var t='';
     if(srv){
@@ -341,6 +366,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       t=ok?'💾 Bộ nhớ lưu: hoạt động':'⚠️ Bộ nhớ lưu: KHÔNG dùng được ở chế độ mở này, dữ liệu sẽ mất khi thoát app';
       if(ok&&navigator.storage&&navigator.storage.persisted){ var ps=await navigator.storage.persisted(); t+=ps?' · bền vững':' · iPhone có thể tự xoá khi thiếu chỗ'; }
       if(ok&&navigator.storage&&navigator.storage.estimate){ var e=await navigator.storage.estimate(); t+=' · đã dùng '+fmt(e.usage||0); }
+      if(ok){ var cm=await tx('meta','readonly',function(x){return x.objectStore('meta').count()}); var cb=await tx('blob','readonly',function(x){return x.objectStore('blob').count()}); t+=' · kho: '+cm+' mục, '+cb+' file'; }
     }catch(e){ t='⚠️ Không kiểm tra được bộ nhớ lưu' }
     $('stor').textContent=t;
   }
@@ -348,7 +374,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* ===== tìm kiếm, gợi ý, danh sách ===== */
   function refresh(){
     var has=items.length>0;
-    $('sc').style.display=has?'block':'none'; $('rs').style.display=has?'block':'none'; $('clr').style.display=has?'block':'none';
+    
     var ms={}; items.forEach(function(i){ if(i.model) ms[i.model]=(ms[i.model]||0)+1 });
     var c=$('chips'); c.innerHTML='';
     Object.keys(ms).sort().slice(0,40).forEach(function(m){
@@ -385,8 +411,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   function draw(){
     var m=matches(), res=m.res.slice().sort(function(a,b){return a.name<b.name?-1:1});
     var now=res.filter(function(i){return i.cls==='now'}), old=res.filter(function(i){return i.cls==='old'}), unk=res.filter(function(i){return i.cls==='unk'});
-    $('cnt').textContent=(m.toks.length?'Tìm thấy ':'Tất cả ')+res.length+' bản vẽ';
+    $('cnt').textContent=items.length?((m.toks.length?'Tìm thấy ':'Tất cả ')+res.length+' bản vẽ'):'Thư viện trống. Nạp ZIP hoặc PDF ở trên để bắt đầu.';
     var L=$('list'); L.innerHTML='';
+    if(!items.length) return;
     section(L,'✅ NOW USE – đang dùng','now',now);
     section(L,'📁 OLD – bản cũ','old',old);
     if(unk.length) section(L,'❔ CHƯA PHÂN LOẠI','unk',unk);
@@ -547,9 +574,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     try{
       await initServer();
       var ms=srv?await loadServer():await allMeta();
-      if(ms&&ms.length){ items=ms; classify(); refresh(); status('Thư viện có '+items.length+' bản vẽ, đã lưu trên máy. Có thể nạp thêm ZIP, PDF hoặc thư mục.'); }
-    }catch(e){ status('Không mở được kho lưu trữ của trình duyệt. Bản vẽ sẽ không được nhớ cho lần sau.'); }
-    if(!srv) await migrateOld();
+      if(ms&&ms.length){ items=ms; classify(); refresh(); status('Thư viện có '+items.length+' bản vẽ đã lưu. Có thể nạp thêm ZIP, PDF hoặc thư mục.'); }
+      else{ refresh(); status('Thư viện trống. Nạp file ZIP hoặc PDF ở trên.'); }
+    }catch(e){ refresh(); status('Không đọc được thư viện đã lưu: '+((e&&e.message)||e)); }
+    await dropOld();
     showStorage();
   })();
 })();
